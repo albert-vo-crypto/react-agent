@@ -555,3 +555,61 @@ tests/test_keycloak_spire_surrealdb_e2e.py::TestKeycloakSpireSurrealDBE2E::test_
 
 ================================================ 14 passed in 4.98s ================================================
 ```
+
+---
+
+## Verifying That React Agent Routes Through Agentgateway
+
+In this architecture, **`react-agent` never communicates directly with SurrealDB or downstream tools**. Every tool call is dispatched to `agentgateway` running on port `8088 (/mcp)`.
+
+### 1. Architectural Guarantee
+- **Inbound Endpoint**: `react-agent` connects exclusively to `http://localhost:8088/mcp` using modern MCP streamable-HTTP transport (`mcp-protocol-version: 2026-07-28`).
+- **Security Barrier**: `agentgateway` verifies the inbound JWT signature against Keycloak's JWKS, validates audience (`aud: agentgateway`), and enforces CEL rules (`jwt.azp == 'react-agent-client'`).
+- **Backend Dispatch**: `agentgateway` delegates the request over stdio to the `surrealdb` target (`surrealdb_mcp_server.py`), which carries out the RFC 8693 token exchange and interacts with SurrealDB.
+
+### 2. How to Observe and Verify the Flow
+
+#### Method A: Run the End-to-End Flow Demo Script
+A dedicated verification script displays each stage of the delegation flow, including before/after JWT claims and tool execution results:
+
+```bash
+cd react-agent
+PYTHONPATH=. python demo_e2e_flow.py
+```
+
+This outputs:
+1. **SPIRE Attestation**: Confirms `spiffe://example.org/workload/react-agent` via kernel selector.
+2. **User Authentication**: Fetches user subject token from Keycloak.
+3. **JWT Before Exchange**: Displays the token with audience `["agentgateway", "account"]`.
+4. **Agentgateway MCP Tool Call**: Dispatches `surrealdb_surrealdb_query` to `http://localhost:8088/mcp`.
+5. **JWT After Exchange**: Displays the token issued by Keycloak with `aud: api://surrealdb`, routing claims (`ns`, `db`, `ac`), and delegation audit trail (`act.sub = "react-agent"`).
+6. **SurrealDB Query Result**: Shows the record returned through Agentgateway with row-level security enforced.
+
+#### Method B: Inspect Live Agentgateway Access Logs
+Observe traffic entering and being routed by `agentgateway` in real time:
+
+```bash
+tail -f /tmp/agentgateway.log
+```
+
+When `react-agent` triggers a tool execution, `agentgateway` writes an access log entry verifying the hop:
+```text
+info request gateway=default/default listener=mcp route=internal/default src.addr=127.0.0.1:60626 
+     http.method=POST http.host=localhost http.path=/mcp http.status=200 
+     jwt.sub=08d72b02-60d9-4979-894b-e430d3fb2b44 protocol=mcp 
+     mcp.method.name=tools/call mcp.target=surrealdb gen_ai.tool.name=surrealdb_query duration=1604ms
+```
+- `http.path=/mcp`: Confirms the request hit the Agentgateway listener.
+- `jwt.sub`: Shows Agentgateway successfully extracted and verified the subject token.
+- `mcp.target=surrealdb`: Confirms Agentgateway routed the tool call to the SurrealDB MCP service.
+- `http.status=200`: Confirms successful, authorized tool completion.
+
+#### Method C: Run the Pytest Integration Suite
+Run the test asserting downstream execution through Agentgateway:
+
+```bash
+PYTHONPATH=. pytest -v tests/test_keycloak_spire_surrealdb_e2e.py -k test_04_downstream_mcp_surrealdb_execution
+```
+- In `surrealdb_client.py`, the target URL is hardcoded/configured to `http://localhost:8088/mcp`.
+- Test 4 passes only when Agentgateway authorizes the inbound token, routes the request to the SurrealDB MCP target, and delivers the JSON-RPC response (`isError: false`).
+- Test 5 asserts that submitting tokens with audience mismatches directly to Agentgateway or SurrealDB triggers an immediate rejection.
