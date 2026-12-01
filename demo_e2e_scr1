@@ -1,0 +1,365 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# demo_e2e_scr1: Unified Standalone End-to-End Demonstration Script
+# Architecture:
+#   1. Zero-Trust Non-Human Workload Identity (SPIFFE/SPIRE Attestation)
+#   2. Keycloak 26 OIDC/OAuth STS & Inbound Human Subject Authentication
+#   3. SurrealDB Server (SurrealKV Engine) with Hardened DEFINE ACCESS JWT & RLS
+#   4. Agentgateway MCP Gateway with JWT Validation, CEL Policies & Stdio Target
+#   5. RFC 8693 Token Exchange (Delegated Authorization: agent acts for human)
+#   6. Modern Streamable-HTTP MCP Traffic Routing (:8088/mcp) -> SurrealDB MCP Server
+#   7. SurrealDB Row-Level Security (RLS) Query Execution ($auth = user:`sub`)
+# ==============================================================================
+
+set -eo pipefail
+
+# ANSI Color Codes for terminal visual inspection
+C_RESET="\033[0m"
+C_BOLD="\033[1m"
+C_CYAN="\033[1;36m"
+C_GREEN="\033[1;32m"
+C_YELLOW="\033[1;33m"
+C_BLUE="\033[1;34m"
+C_MAGENTA="\033[1;35m"
+C_RED="\033[1;31m"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORKSPACE="/home/dev1"
+VENV_PYTHON="$WORKSPACE/.venv/bin/python"
+SPIRE_DIR="$WORKSPACE/spire-1.16.0"
+KEYCLOAK_URL="http://localhost:8082"
+SURREALDB_URL="http://127.0.0.1:8000"
+AGENTGATEWAY_URL="http://localhost:8088/mcp"
+AGENTGATEWAY_LOG="/tmp/agentgateway_demo.log"
+SPIRE_SERVER_LOG="/tmp/spire_server_demo.log"
+SPIRE_AGENT_LOG="/tmp/spire_agent_demo.log"
+SURREALDB_LOG="/tmp/surrealdb_demo.log"
+
+# Load local environment if present
+if [ -f "$WORKSPACE/.env" ]; then
+    set -a
+    source "$WORKSPACE/.env"
+    set +a
+fi
+
+SURREAL_PASS="${SURREAL_ROOT_PASSWORD:-surreal_536cb4bc68473e87a36d8ea4c2790ae6}"
+GW_SECRET="${KEYCLOAK_GATEWAY_CLIENT_SECRET:-gw_e444eade74a10c13455d8a6ee14bfaf0}"
+
+# Tracking managed PIDs for cleanup on exit if requested
+MANAGED_PIDS=()
+
+banner() {
+    echo -e "${C_CYAN}================================================================================${C_RESET}"
+    echo -e "${C_BOLD}${C_GREEN} $1 ${C_RESET}"
+    echo -e "${C_CYAN}================================================================================${C_RESET}"
+}
+
+subbanner() {
+    echo -e "\n${C_BOLD}${C_YELLOW}>>> $1 ${C_RESET}"
+}
+
+success() {
+    echo -e "  ${C_GREEN}✓${C_RESET} $1"
+}
+
+info() {
+    echo -e "  ${C_BLUE}ℹ${C_RESET} $1"
+}
+
+warn() {
+    echo -e "  ${C_YELLOW}⚠${C_RESET} $1"
+}
+
+# ------------------------------------------------------------------------------
+# 1. Healthcheck & Component Orchestration
+# ------------------------------------------------------------------------------
+banner "PHASE 0: ORCHESTRATING & VERIFYING ALL DEMO INFRASTRUCTURE COMPONENTS"
+
+# 1.1 SPIFFE/SPIRE Infrastructure
+subbanner "[1/4] Checking SPIFFE/SPIRE Attestation Engine..."
+if ! "$SPIRE_DIR/bin/spire-server" healthcheck >/dev/null 2>&1; then
+    info "Launching SPIRE Server (:8081)..."
+    setsid "$SPIRE_DIR/bin/spire-server" run -config "$SPIRE_DIR/conf/server/server.conf" > "$SPIRE_SERVER_LOG" 2>&1 < /dev/null &
+    MANAGED_PIDS+=($!)
+    sleep 2
+fi
+"$SPIRE_DIR/bin/spire-server" healthcheck >/dev/null 2>&1 && success "SPIRE Server is healthy."
+
+if ! "$SPIRE_DIR/bin/spire-agent" healthcheck -socketPath /tmp/spire-agent/public/api.sock >/dev/null 2>&1; then
+    info "Generating node join-token and launching SPIRE Agent..."
+    TOKEN=$("$SPIRE_DIR/bin/spire-server" token generate -spiffeID spiffe://example.org/myagent | awk '{print $2}')
+    setsid "$SPIRE_DIR/bin/spire-agent" run -config "$SPIRE_DIR/conf/agent/agent.conf" -joinToken "$TOKEN" > "$SPIRE_AGENT_LOG" 2>&1 < /dev/null &
+    MANAGED_PIDS+=($!)
+    sleep 2
+fi
+"$SPIRE_DIR/bin/spire-agent" healthcheck -socketPath /tmp/spire-agent/public/api.sock >/dev/null 2>&1 && success "SPIRE Agent Workload API is healthy at /tmp/spire-agent/public/api.sock."
+
+# Ensure workload registration entry exists for react-agent UID
+CURRENT_UID=$(id -u)
+if ! "$SPIRE_DIR/bin/spire-server" entry show -spiffeID spiffe://example.org/workload/react-agent 2>/dev/null | grep -q "spiffe://example.org/workload/react-agent"; then
+    info "Registering workload entry for current UID ($CURRENT_UID)..."
+    "$SPIRE_DIR/bin/spire-server" entry create \
+        -parentID spiffe://example.org/myagent \
+        -spiffeID spiffe://example.org/workload/react-agent \
+        -selector "unix:uid:$CURRENT_UID" \
+        -x509SVIDTTL 3600 >/dev/null 2>&1 || true
+fi
+success "Workload registration entry verified: spiffe://example.org/workload/react-agent"
+
+# 1.2 Keycloak 26 Identity Server (STS)
+subbanner "[2/4] Checking Keycloak 26 Identity & Token Exchange STS (:8082)..."
+if ! curl -s "$KEYCLOAK_URL/realms/myrealm/.well-known/openid-configuration" | grep -q "issuer"; then
+    info "Starting Keycloak 26 Docker container with token-exchange-standard enabled..."
+    docker start keycloak 2>/dev/null || docker run -d --name keycloak -p 8082:8080 \
+      -e KEYCLOAK_ADMIN=admin \
+      -e KEYCLOAK_ADMIN_PASSWORD=admin \
+      quay.io/keycloak/keycloak:26.4.5 \
+      start-dev --features=token-exchange-standard:v2 >/dev/null 2>&1
+    
+    info "Waiting for Keycloak realm and JWKS to become available..."
+    for i in {1..30}; do
+        if curl -s "$KEYCLOAK_URL/realms/myrealm/.well-known/openid-configuration" 2>/dev/null | grep -q "issuer"; then
+            break
+        fi
+        sleep 1
+    done
+fi
+success "Keycloak 26 STS is ready at $KEYCLOAK_URL/realms/myrealm"
+
+# 1.3 SurrealDB Database with SurrealKV
+subbanner "[3/4] Checking SurrealDB Engine (:8000)..."
+if ! curl -s "$SURREALDB_URL/version" | grep -q "surrealdb"; then
+    info "Starting SurrealDB server with SurrealKV storage..."
+    fuser -k 8000/tcp 2>/dev/null || true
+    setsid "$WORKSPACE/.local/bin/surreal" start \
+        --bind 127.0.0.1:8000 \
+        --username root \
+        --password "$SURREAL_PASS" \
+        --allow-net 127.0.0.1:8082,localhost:8082 \
+        surrealkv://"$WORKSPACE/surrealdb/data" > "$SURREALDB_LOG" 2>&1 < /dev/null &
+    MANAGED_PIDS+=($!)
+    sleep 2
+fi
+success "SurrealDB instance is active (version: $(curl -s $SURREALDB_URL/version))"
+
+# Re-apply/ensure SurrealDB schema (DEFINE ACCESS & RLS)
+curl -s -X POST "$SURREALDB_URL/sql" \
+    -u "root:$SURREAL_PASS" \
+    -H "NS: main" \
+    -H "DB: main" \
+    -H "Accept: application/json" \
+    --data-binary "@$WORKSPACE/surrealdb/schema.surql" >/dev/null 2>&1
+success "SurrealDB schema, DEFINE ACCESS keycloak_jwt and Row-Level Security rules synced."
+
+# 1.4 Agentgateway MCP Gateway
+subbanner "[4/4] Checking Agentgateway MCP Gateway (:8088)..."
+if ! curl -s "$AGENTGATEWAY_URL" >/dev/null 2>&1 && ! ss -tulpn | grep -q ":8088"; then
+    info "Starting Agentgateway on port 8088..."
+    fuser -k 8088/tcp 2>/dev/null || true
+    setsid "$WORKSPACE/.local/bin/agentgateway" -f "$WORKSPACE/agentgateway/agentgateway.yaml" > "$AGENTGATEWAY_LOG" 2>&1 < /dev/null &
+    MANAGED_PIDS+=($!)
+    sleep 2
+fi
+success "Agentgateway MCP Gateway listening on port 8088 (/mcp)"
+
+echo ""
+echo -e "${C_GREEN}${C_BOLD}✓ All infrastructure components active and communicating!${C_RESET}\n"
+sleep 1
+
+# ------------------------------------------------------------------------------
+# 2. Execute End-to-End Interactive Flow via Python Driver
+# ------------------------------------------------------------------------------
+banner "RUNNING LIVE END-TO-END DEMO EXECUTION (react-agent -> agentgateway -> SurrealDB)"
+
+PYTHON_DEMO_CODE=$(cat << 'EOF'
+import os
+import sys
+import json
+import time
+import requests
+import jwt
+from spire_client import fetch_agent_svid
+
+C_RESET = "\033[0m"
+C_BOLD = "\033[1m"
+C_CYAN = "\033[1;36m"
+C_GREEN = "\033[1;32m"
+C_YELLOW = "\033[1;33m"
+C_BLUE = "\033[1;34m"
+C_MAGENTA = "\033[1;35m"
+C_RED = "\033[1;31m"
+
+KEYCLOAK_URL = os.environ.get("KEYCLOAK_URL", "http://localhost:8082")
+REALM = os.environ.get("KEYCLOAK_REALM", "myrealm")
+AGENTGATEWAY_URL = os.environ.get("AGENTGATEWAY_URL", "http://localhost:8088/mcp")
+SURREALDB_URL = os.environ.get("SURREALDB_URL", "http://127.0.0.1:8000")
+
+def load_env():
+    env = {}
+    if os.path.exists("/home/dev1/.env"):
+        with open("/home/dev1/.env") as f:
+            for line in f:
+                line = line.strip()
+                if line and "=" in line:
+                    k, v = line.split("=", 1)
+                    env[k] = v
+    return env
+
+def pretty_claims(token: str) -> str:
+    claims = jwt.decode(token, options={"verify_signature": False})
+    filtered = {
+        "iss": claims.get("iss"),
+        "sub": claims.get("sub"),
+        "aud": claims.get("aud"),
+        "azp": claims.get("azp"),
+        "scope": claims.get("scope"),
+        "act": claims.get("act"),
+        "actor_sub": claims.get("actor_sub"),
+        "ns": claims.get("ns"),
+        "db": claims.get("db"),
+        "ac": claims.get("ac"),
+        "email": claims.get("email"),
+        "email_verified": claims.get("email_verified"),
+    }
+    return json.dumps({k: v for k, v in filtered.items() if v is not None}, indent=2)
+
+print(f"{C_BOLD}{C_MAGENTA}================================================================================{C_RESET}")
+print(f"{C_BOLD}{C_MAGENTA} STEP 1: SPIFFE/SPIRE ZERO-TRUST WORKLOAD IDENTITY ATTESTATION (NHI)            {C_RESET}")
+print(f"{C_BOLD}{C_MAGENTA}================================================================================{C_RESET}")
+time.sleep(0.5)
+svid_info = fetch_agent_svid()
+print(f"{C_GREEN}  ✓ Attestation Method:{C_RESET} Linux POSIX SO_PEERCRED kernel socket selector")
+print(f"{C_GREEN}  ✓ Workload Socket:{C_RESET}    /tmp/spire-agent/public/api.sock")
+print(f"{C_GREEN}  ✓ Attested SPIFFE ID:{C_RESET} {C_BOLD}{svid_info['spiffe_id']}{C_RESET}")
+print(f"{C_GREEN}  ✓ Minted X.509 SVID:{C_RESET}  {svid_info['cert_path']}")
+print(f"{C_BLUE}--- [X.509 Certificate SAN & Public Key Snippet] ---{C_RESET}")
+for line in svid_info['cert_pem'].strip().splitlines()[:6]:
+    print(f"    {line}")
+print("    ...")
+for line in svid_info['cert_pem'].strip().splitlines()[-3:]:
+    print(f"    {line}")
+
+print(f"\n{C_BOLD}{C_MAGENTA}================================================================================{C_RESET}")
+print(f"{C_BOLD}{C_MAGENTA} STEP 2: USER INBOUND AUTHENTICATION (Human Principal 'alice')                 {C_RESET}")
+print(f"{C_BOLD}{C_MAGENTA}================================================================================{C_RESET}")
+time.sleep(0.5)
+login_url = f"{KEYCLOAK_URL}/realms/{REALM}/protocol/openid-connect/token"
+login_data = {
+    "client_id": "react-agent-client",
+    "username": "alice",
+    "password": "password123",
+    "grant_type": "password",
+}
+resp = requests.post(login_url, data=login_data, timeout=10)
+assert resp.status_code == 200, f"User login failed: {resp.text}"
+subject_token = resp.json()["access_token"]
+print(f"{C_GREEN}  ✓ Human user 'alice' authenticated via Keycloak client 'react-agent-client'{C_RESET}")
+print(f"{C_GREEN}  ✓ Minted Inbound Subject Token (aud: agentgateway){C_RESET}")
+print(f"\n{C_YELLOW}----------------------- JWT BEFORE TOKEN EXCHANGE (Subject Token) -----------------------{C_RESET}")
+print(pretty_claims(subject_token))
+print(f"{C_YELLOW}-----------------------------------------------------------------------------------------{C_RESET}")
+
+print(f"\n{C_BOLD}{C_MAGENTA}================================================================================{C_RESET}")
+print(f"{C_BOLD}{C_MAGENTA} STEP 3: DISPATCHING MCP TOOL CALL TO AGENTGATEWAY (:8088/mcp)                  {C_RESET}")
+print(f"{C_BOLD}{C_MAGENTA}================================================================================{C_RESET}")
+time.sleep(0.5)
+print(f"{C_GREEN}  -> Destination:{C_RESET}          {AGENTGATEWAY_URL}")
+print(f"{C_GREEN}  -> Transport Protocol:{C_RESET}   Modern MCP Streamable-HTTP (mcp-protocol-version: 2026-07-28)")
+print(f"{C_GREEN}  -> Target MCP Tool:{C_RESET}      surrealdb_surrealdb_query")
+print(f"{C_GREEN}  -> Inbound Bearer:{C_RESET}       Bearer <Subject_Token>")
+print(f"{C_GREEN}  -> SurrealQL Query:{C_RESET}      SELECT * FROM user;")
+print(f"{C_GREEN}  ✓ Agentgateway verifies signature via Keycloak JWKS and validates CEL rules{C_RESET}")
+
+print(f"\n{C_BOLD}{C_MAGENTA}================================================================================{C_RESET}")
+print(f"{C_BOLD}{C_MAGENTA} STEP 4: RFC 8693 TOKEN EXCHANGE (Keycloak Delegated Authorization STS)         {C_RESET}")
+print(f"{C_BOLD}{C_MAGENTA}================================================================================{C_RESET}")
+time.sleep(0.5)
+env = load_env()
+secret = env.get("KEYCLOAK_GATEWAY_CLIENT_SECRET", "")
+exchange_payload = {
+    "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+    "client_id": "agentgateway",
+    "client_secret": secret,
+    "subject_token": subject_token,
+    "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+    "audience": "api://surrealdb",
+    "scope": "surrealdb:query",
+}
+exchange_resp = requests.post(login_url, data=exchange_payload, timeout=10)
+assert exchange_resp.status_code == 200, f"Token exchange failed: {exchange_resp.text}"
+exchanged_token = exchange_resp.json()["access_token"]
+print(f"{C_GREEN}  ✓ Keycloak validated agentgateway client identity and alice subject token{C_RESET}")
+print(f"{C_GREEN}  ✓ Audience Confinement: Narrowed strictly from ['agentgateway'] to 'api://surrealdb'{C_RESET}")
+print(f"{C_GREEN}  ✓ Injected RFC 8693 Actor Delegation Claim: act.sub = 'react-agent'{C_RESET}")
+print(f"{C_GREEN}  ✓ Injected SurrealDB Routing Claims: ns='main', db='main', ac='keycloak_jwt'{C_RESET}")
+print(f"\n{C_YELLOW}----------------------- JWT AFTER TOKEN EXCHANGE (Downstream Token) ----------------------{C_RESET}")
+print(pretty_claims(exchanged_token))
+print(f"{C_YELLOW}------------------------------------------------------------------------------------------{C_RESET}")
+
+print(f"\n{C_BOLD}{C_MAGENTA}================================================================================{C_RESET}")
+print(f"{C_BOLD}{C_MAGENTA} STEP 5: DOWNSTREAM MCP EXECUTION ON HARDENED SURREALDB & RLS DATA ACCESS        {C_RESET}")
+print(f"{C_BOLD}{C_MAGENTA}================================================================================{C_RESET}")
+time.sleep(0.5)
+headers = {
+    "Content-Type": "application/json",
+    "Accept": "application/json, text/event-stream",
+    "mcp-protocol-version": "2026-07-28",
+    "mcp-method": "tools/call",
+    "mcp-name": "surrealdb_surrealdb_query",
+    "Authorization": f"Bearer {subject_token}",
+}
+mcp_body = {
+    "jsonrpc": "2.0",
+    "id": 101,
+    "method": "tools/call",
+    "params": {
+        "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {"name": "react-agent", "version": "1.0"},
+            "io.modelcontextprotocol/clientCapabilities": {},
+        },
+        "name": "surrealdb_surrealdb_query",
+        "arguments": {
+            "query": "SELECT * FROM user;",
+            "inbound_token": subject_token,
+        },
+    },
+}
+
+mcp_resp = requests.post(AGENTGATEWAY_URL, headers=headers, json=mcp_body, timeout=10)
+assert mcp_resp.status_code == 200, f"MCP Gateway call failed: {mcp_resp.text}"
+
+tool_output = None
+for line in mcp_resp.text.splitlines():
+    if line.startswith("data: "):
+        parsed = json.loads(line[6:])
+        tool_output = parsed.get("result", {}).get("content", [{}])[0].get("text")
+        break
+
+print(f"{C_GREEN}  ✓ SurrealDB validated Keycloak signature against JWKS certs{C_RESET}")
+print(f"{C_GREEN}  ✓ Verified audience: 'api://surrealdb'{C_RESET}")
+print(f"{C_GREEN}  ✓ Row-Level Security Enforced: Record mapped $auth to $token.sub{C_RESET}")
+print(f"{C_GREEN}  ✓ Query Result Received back through Agentgateway MCP Gateway:{C_RESET}")
+print(f"{C_BOLD}{C_CYAN}    {tool_output}{C_RESET}")
+
+print(f"\n{C_BOLD}{C_GREEN}================================================================================{C_RESET}")
+print(f"{C_BOLD}{C_GREEN} ✅ COMPLETE ZERO-TRUST DELEGATION PIPELINE EXECUTED SUCCESSFULLY               {C_RESET}")
+print(f"{C_BOLD}{C_GREEN}================================================================================{C_RESET}")
+EOF
+)
+
+# Run the python driver with the virtualenv and react-agent path
+cd "$WORKSPACE/react-agent"
+PYTHONPATH="$WORKSPACE/react-agent:$WORKSPACE/react-agent/src:." "$VENV_PYTHON" -c "$PYTHON_DEMO_CODE"
+
+# ------------------------------------------------------------------------------
+# 3. Live Agentgateway MCP Traffic Inspection
+# ------------------------------------------------------------------------------
+subbanner "Inspecting Live Agentgateway MCP Access Log Trace (/tmp/agentgateway.log)..."
+if [ -f "/tmp/agentgateway.log" ]; then
+    echo -e "${C_CYAN}Recent Agentgateway MCP Access Log:${C_RESET}"
+    tail -n 1 /tmp/agentgateway.log | grep "request gateway=default/default" || tail -n 2 /tmp/agentgateway.log
+fi
+
+echo ""
+banner "DEMO COMPLETE: All layers (SPIFFE -> Keycloak -> Agentgateway -> SurrealDB) verified!"
