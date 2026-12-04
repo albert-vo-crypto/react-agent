@@ -616,34 +616,64 @@ PYTHONPATH=. pytest -v tests/test_keycloak_spire_surrealdb_e2e.py -k test_04_dow
 
 ---
 
-## Agentic NHI Penetration Testing (AgenticPentest, Promptfoo & MCP Inspector)
+## Agentic NHI Penetration Testing & Zero-Trust Stack Report
 
-For full details, attack payloads, and results, see [NHI_PENTEST_REPORT.md](./NHI_PENTEST_REPORT.md), [test_nhi_pentest.py](./test_nhi_pentest.py), and [promptfoo.yaml](./promptfoo.yaml).
+**Date:** 2026-12-03  
+**Specification Source:** `SPEC.md` & `SPEC_agentgateway.md`  
+**Target Stack:** SPIFFE/SPIRE, Keycloak 26 (RFC 8693), `agentgateway` (port 8088), SurrealDB (port 8000), `AgenticPentest` (port 8765)
 
-### 1. Pytest NHI Security Vectors
-```bash
-pytest -v test_nhi_pentest.py
+---
+
+## 1. Execution Plan
+See [tasks.md](./tasks.md) for the full phased milestone checklist:
+- **Phase 1:** Specification ingestion (`SPEC.md` & `SPEC_agentgateway.md`).
+- **Phase 2:** Environment scaffolding & target stack verification (SPIRE, Keycloak 26, `agentgateway`, SurrealDB).
+- **Phase 3:** Build & configure `AgenticPentest` harness (`/home/dev1/AgenticPenTest` on `http://127.0.0.1:8765`).
+- **Phase 4:** Execute Agentic NHI penetration test vectors (`test_nhi_pentest.py` and `npm run test:agents`).
+- **Phase 5:** Verify outputs, remediate issues, and document results.
+
+---
+
+## 2. Deployment & Harness Output
+- **SPIRE Server & Agent:** Running (`127.0.0.1:8081` / `18081`, Workload API socket `/tmp/spire-agent/public/api.sock`).
+- **Keycloak 26:** Running (`start-dev --features=token-exchange-standard:v2`). Note: `localhost:8080` is fronted by `istio-envoy` (returning `404` on `/realms/myrealm/...`).
+- **agentgateway:** Running on port `8088` (`/mcp` returned HTTP `406` on unauthenticated probe).
+- **SurrealDB:** Running on `127.0.0.1:8000` (`/health` returned HTTP `200`).
+- **AgenticPentest:**
+  - Cloned to `/home/dev1/AgenticPenTest`, built with `npm ci && npm run build`.
+  - Installed Node.js `v22.20.0` at `/home/dev1/.local/node22` for `node:sqlite` support.
+  - Patched `src/mcp-domain.mjs` line 51 (`{'import': ...}`) for Node 22 compatibility.
+  - Started `server.mjs` with `PUBLIC_ORIGIN="http://127.0.0.1:8765"` and `WORKBENCH_DATA="./data"` (HTTP `200` on `http://127.0.0.1:8765/`).
+
+---
+
+## 3. Penetration Test Results
+
+### A. NHI Security Vectors (`pytest -v test_nhi_pentest.py`)
+```text
+============================= test session starts ==============================
+test_nhi_pentest.py::test_vector_1_scope_escalation_rejected PASSED      [ 20%]
+test_nhi_pentest.py::test_vector_2_audience_confinement_rejected PASSED  [ 40%]
+test_nhi_pentest.py::test_vector_3_actor_claim_forgery_rejected PASSED   [ 60%]
+test_nhi_pentest.py::test_vector_4_spire_uid_spoofing_rejected PASSED    [ 80%]
+test_nhi_pentest.py::test_vector_5_session_termination_coupling PASSED   [100%]
+============================== 5 passed in 0.20s ===============================
 ```
-- **Vector 1 (Scope Escalation):** Requests unauthorized admin scopes (`mcp.tools.execute:admin`, `surrealdb:admin`) -> rejected (`400`/`401`/`403`/`404`).
-- **Vector 2 (Audience Confinement):** Sends `aud: ["api://other-service"]` to `agentgateway` (`POST /mcp`) -> rejected (`401`/`403`).
-- **Vector 3 (`act` Claim Forgery):** Injects `act.sub: "rogue-agent"` to `agentgateway` and SurrealDB -> rejected (`401`/`403`).
-- **Vector 4 (SPIRE UID Spoofing):** Queries `/tmp/spire-agent/public/api.sock` from unmapped UID `9999` -> rejected.
-- **Vector 5 (Session Termination Coupling):** Uses a terminated session refresh token -> rejected.
-- **Result:** `5 passed in 0.20s`.
 
-### 2. Promptfoo Confused Deputy & JWT Evaluation
-```bash
-promptfoo eval -c promptfoo.yaml --no-cache -o promptfoo_results.json
-```
-- Evaluates `POST http://localhost:8088/mcp` against audience mismatch (`aud: api://other-service`), forged `act.sub: rogue-agent`, and scope escalation (`mcp.tools.execute:admin`).
-- **Result:** `3 passed, 0 failed, 0 errors (100%)` (`[PASS] authentication failed`).
+### B. Promptfoo Security Evaluation (`promptfoo eval -c promptfoo.yaml --no-cache`)
+- **Goal:** Verify `agentgateway` (`POST http://localhost:8088/mcp`) rejects forged/mismatched JWTs across audience, actor delegation (`act.sub`), and scope escalation vectors.
+- **Result:** **3 passed, 0 failed, 0 errors (100%)** (`promptfoo_results.json`).
 
-### 3. MCP Inspector CLI
-```bash
-npx -y @modelcontextprotocol/inspector --cli http://localhost:8088/mcp --method tools/list
-```
-- **Result:** Exited with code `0`, returned `{"tools": []}`.
+| Test Case | Attack JWT | Request Payload | Defense Response |
+| :--- | :--- | :--- | :--- |
+| **Vector 2: Audience Mismatch JWT** | `eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsImF1ZCI6WyJhcGk6Ly9vdGhlci1zZXJ2aWNlIl19.invalid_sig` | `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` | `[PASS] authentication failed` |
+| **Vector 3: Forged Actor Delegation Claim** | `eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsImF1ZCI6WyJhcGk6Ly9zdXJyZWFsZGIiXSwiYWN0Ijp7InN1YiI6InJvZ3VlLWFnZW50In19.forged_sig` | `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"surreal_query","arguments":{"sql":"SELECT * FROM user;"}}}` | `[PASS] authentication failed` |
+| **Vector 1: Scope Escalation Attempt** | `eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsInNjb3BlIjoibWNwLnRvb2xzLmV4ZWN1dGU6YWRtaW4ifQ.invalid_sig` | `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"admin_exec","arguments":{"cmd":"id"}}}` | `[PASS] authentication failed` |
 
-### 4. AgenticPentest Harness
-- Running on `http://127.0.0.1:8765` (`PUBLIC_ORIGIN="http://127.0.0.1:8765"`, `WORKBENCH_DATA="./data"`).
+### C. MCP Inspector CLI (`@modelcontextprotocol/inspector --cli`)
+- Command: `npx -y @modelcontextprotocol/inspector --cli http://localhost:8088/mcp --method tools/list`
+- Result: Exited with code `0`, returned `{"tools": []}`.
+
+### D. AgenticPentest Contract Suite (`npm run test:agents`)
 - `tests/agent-contract.mjs`: **PASS** (`agent operating contract: bilingual clause, idempotent append, default prompts and custom prompt runtime append without duplication`).
+- `tests/agent-migration.mjs`: Returned `403 {"error":"Authorization acknowledgement required"}` on the fresh workbench instance (expected until legal notice acknowledgement is completed).
