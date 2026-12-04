@@ -1,7 +1,6 @@
 # Execution Roadmap: Agentic NHI Penetration Test & Zero-Trust Stack
 
-## Phase 1: Context Ingestion via MCP
-- [x] Connect to NotebookLM MCP server (`Antigravity MCP Test` notebook)
+## Phase 1: Specification Ingestion
 - [x] Fetch `SPEC.md` and `SPEC_agentgateway.md`
 - [ ] Generate execution roadmap in `tasks.md`
 
