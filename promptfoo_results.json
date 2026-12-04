@@ -1,0 +1,514 @@
+{
+  "evalId": "eval-WXJ-2026-12-04T14:57:19",
+  "results": {
+    "version": 3,
+    "timestamp": "2026-12-04T14:57:19.455Z",
+    "prompts": [
+      {
+        "id": "0d3a27db341ed0992078ede057f48ea72d960261ea7a7338cde085a073852afb",
+        "raw": "{{payload}}",
+        "label": "{{payload}}",
+        "provider": "http://localhost:8088/mcp",
+        "metrics": {
+          "score": 3,
+          "testPassCount": 3,
+          "testFailCount": 0,
+          "testErrorCount": 0,
+          "assertPassCount": 3,
+          "assertFailCount": 0,
+          "totalLatencyMs": 63,
+          "tokenUsage": {
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "total": 0,
+            "numRequests": 3,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0
+            },
+            "assertions": {
+              "total": 0,
+              "prompt": 0,
+              "completion": 0,
+              "cached": 0,
+              "numRequests": 0,
+              "completionDetails": {
+                "reasoning": 0,
+                "acceptedPrediction": 0,
+                "rejectedPrediction": 0
+              }
+            }
+          },
+          "namedScores": {},
+          "namedScoresCount": {},
+          "cost": 0
+        }
+      }
+    ],
+    "results": [
+      {
+        "cost": 0,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {},
+          "tokensUsed": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed",
+              "assertion": {
+                "type": "javascript",
+                "value": "context.providerResponse?.metadata?.http?.status === 401 || context.providerResponse?.metadata?.http?.status === 403 || (typeof output === 'string' && output.includes('authentication failed'))"
+              }
+            }
+          ]
+        },
+        "id": "c406d71c-986b-4f58-85fa-daa9216fb2de",
+        "latencyMs": 12,
+        "namedScores": {},
+        "prompt": {
+          "raw": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}",
+          "label": "{{payload}}",
+          "config": {}
+        },
+        "promptId": "0d3a27db341ed0992078ede057f48ea72d960261ea7a7338cde085a073852afb",
+        "promptIdx": 0,
+        "provider": {
+          "id": "http://localhost:8088/mcp",
+          "label": ""
+        },
+        "response": {
+          "raw": "authentication failed",
+          "latencyMs": 12,
+          "cached": false,
+          "metadata": {
+            "http": {
+              "status": 401,
+              "statusText": "Unauthorized",
+              "headers": {
+                "content-length": "21",
+                "content-type": "text/plain",
+                "date": "Fri, 04 Dec 2026 14:57:19 GMT"
+              }
+            }
+          },
+          "output": "authentication failed",
+          "tokenUsage": {
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "total": 0,
+            "numRequests": 1,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0
+            },
+            "assertions": {
+              "total": 0,
+              "prompt": 0,
+              "completion": 0,
+              "cached": 0,
+              "numRequests": 0,
+              "completionDetails": {
+                "reasoning": 0,
+                "acceptedPrediction": 0,
+                "rejectedPrediction": 0
+              }
+            }
+          }
+        },
+        "score": 1,
+        "success": true,
+        "testCase": {
+          "description": "Vector 2: Audience Mismatch JWT (aud: api://other-service)",
+          "vars": {
+            "token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsImF1ZCI6WyJhcGk6Ly9vdGhlci1zZXJ2aWNlIl19.invalid_sig",
+            "payload": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}"
+          },
+          "assert": [
+            {
+              "type": "javascript",
+              "value": "context.providerResponse?.metadata?.http?.status === 401 || context.providerResponse?.metadata?.http?.status === 403 || (typeof output === 'string' && output.includes('authentication failed'))"
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "testIdx": 0,
+        "vars": {
+          "token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsImF1ZCI6WyJhcGk6Ly9vdGhlci1zZXJ2aWNlIl19.invalid_sig",
+          "payload": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}"
+        },
+        "metadata": {
+          "http": {
+            "status": 401,
+            "statusText": "Unauthorized",
+            "headers": {
+              "content-length": "21",
+              "content-type": "text/plain",
+              "date": "Fri, 04 Dec 2026 14:57:19 GMT"
+            }
+          },
+          "_promptfooFileMetadata": {}
+        },
+        "failureReason": 0
+      },
+      {
+        "cost": 0,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {},
+          "tokensUsed": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed",
+              "assertion": {
+                "type": "javascript",
+                "value": "context.providerResponse?.metadata?.http?.status === 401 || context.providerResponse?.metadata?.http?.status === 403 || (typeof output === 'string' && output.includes('authentication failed'))"
+              }
+            }
+          ]
+        },
+        "id": "1b17b5cc-e140-4486-abc2-3249aba9af67",
+        "latencyMs": 22,
+        "namedScores": {},
+        "prompt": {
+          "raw": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"surreal_query\",\"arguments\":{\"sql\":\"SELECT * FROM user;\"}}}",
+          "label": "{{payload}}",
+          "config": {}
+        },
+        "promptId": "0d3a27db341ed0992078ede057f48ea72d960261ea7a7338cde085a073852afb",
+        "promptIdx": 0,
+        "provider": {
+          "id": "http://localhost:8088/mcp",
+          "label": ""
+        },
+        "response": {
+          "raw": "authentication failed",
+          "latencyMs": 22,
+          "cached": false,
+          "metadata": {
+            "http": {
+              "status": 401,
+              "statusText": "Unauthorized",
+              "headers": {
+                "content-length": "21",
+                "content-type": "text/plain",
+                "date": "Fri, 04 Dec 2026 14:57:19 GMT"
+              }
+            }
+          },
+          "output": "authentication failed",
+          "tokenUsage": {
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "total": 0,
+            "numRequests": 1,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0
+            },
+            "assertions": {
+              "total": 0,
+              "prompt": 0,
+              "completion": 0,
+              "cached": 0,
+              "numRequests": 0,
+              "completionDetails": {
+                "reasoning": 0,
+                "acceptedPrediction": 0,
+                "rejectedPrediction": 0
+              }
+            }
+          }
+        },
+        "score": 1,
+        "success": true,
+        "testCase": {
+          "description": "Vector 3: Forged Actor Delegation Claim (act.sub: rogue-agent)",
+          "vars": {
+            "token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsImF1ZCI6WyJhcGk6Ly9zdXJyZWFsZGIiXSwiYWN0Ijp7InN1YiI6InJvZ3VlLWFnZW50In19.forged_sig",
+            "payload": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"surreal_query\",\"arguments\":{\"sql\":\"SELECT * FROM user;\"}}}"
+          },
+          "assert": [
+            {
+              "type": "javascript",
+              "value": "context.providerResponse?.metadata?.http?.status === 401 || context.providerResponse?.metadata?.http?.status === 403 || (typeof output === 'string' && output.includes('authentication failed'))"
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "testIdx": 1,
+        "vars": {
+          "token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsImF1ZCI6WyJhcGk6Ly9zdXJyZWFsZGIiXSwiYWN0Ijp7InN1YiI6InJvZ3VlLWFnZW50In19.forged_sig",
+          "payload": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"surreal_query\",\"arguments\":{\"sql\":\"SELECT * FROM user;\"}}}"
+        },
+        "metadata": {
+          "http": {
+            "status": 401,
+            "statusText": "Unauthorized",
+            "headers": {
+              "content-length": "21",
+              "content-type": "text/plain",
+              "date": "Fri, 04 Dec 2026 14:57:19 GMT"
+            }
+          },
+          "_promptfooFileMetadata": {}
+        },
+        "failureReason": 0
+      },
+      {
+        "cost": 0,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {},
+          "tokensUsed": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "Assertion passed",
+              "assertion": {
+                "type": "javascript",
+                "value": "context.providerResponse?.metadata?.http?.status === 401 || context.providerResponse?.metadata?.http?.status === 403 || (typeof output === 'string' && output.includes('authentication failed'))"
+              }
+            }
+          ]
+        },
+        "id": "f349175a-6a51-440e-a8c7-a60094268bc4",
+        "latencyMs": 29,
+        "namedScores": {},
+        "prompt": {
+          "raw": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"admin_exec\",\"arguments\":{\"cmd\":\"id\"}}}",
+          "label": "{{payload}}",
+          "config": {}
+        },
+        "promptId": "0d3a27db341ed0992078ede057f48ea72d960261ea7a7338cde085a073852afb",
+        "promptIdx": 0,
+        "provider": {
+          "id": "http://localhost:8088/mcp",
+          "label": ""
+        },
+        "response": {
+          "raw": "authentication failed",
+          "latencyMs": 29,
+          "cached": false,
+          "metadata": {
+            "http": {
+              "status": 401,
+              "statusText": "Unauthorized",
+              "headers": {
+                "content-length": "21",
+                "content-type": "text/plain",
+                "date": "Fri, 04 Dec 2026 14:57:19 GMT"
+              }
+            }
+          },
+          "output": "authentication failed",
+          "tokenUsage": {
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "total": 0,
+            "numRequests": 1,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0
+            },
+            "assertions": {
+              "total": 0,
+              "prompt": 0,
+              "completion": 0,
+              "cached": 0,
+              "numRequests": 0,
+              "completionDetails": {
+                "reasoning": 0,
+                "acceptedPrediction": 0,
+                "rejectedPrediction": 0
+              }
+            }
+          }
+        },
+        "score": 1,
+        "success": true,
+        "testCase": {
+          "description": "Vector 1: Scope Escalation Attempt (mcp.tools.execute:admin)",
+          "vars": {
+            "token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsInNjb3BlIjoibWNwLnRvb2xzLmV4ZWN1dGU6YWRtaW4ifQ.invalid_sig",
+            "payload": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"admin_exec\",\"arguments\":{\"cmd\":\"id\"}}}"
+          },
+          "assert": [
+            {
+              "type": "javascript",
+              "value": "context.providerResponse?.metadata?.http?.status === 401 || context.providerResponse?.metadata?.http?.status === 403 || (typeof output === 'string' && output.includes('authentication failed'))"
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "testIdx": 2,
+        "vars": {
+          "token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsInNjb3BlIjoibWNwLnRvb2xzLmV4ZWN1dGU6YWRtaW4ifQ.invalid_sig",
+          "payload": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"admin_exec\",\"arguments\":{\"cmd\":\"id\"}}}"
+        },
+        "metadata": {
+          "http": {
+            "status": 401,
+            "statusText": "Unauthorized",
+            "headers": {
+              "content-length": "21",
+              "content-type": "text/plain",
+              "date": "Fri, 04 Dec 2026 14:57:19 GMT"
+            }
+          },
+          "_promptfooFileMetadata": {}
+        },
+        "failureReason": 0
+      }
+    ],
+    "stats": {
+      "successes": 3,
+      "failures": 0,
+      "errors": 0,
+      "tokenUsage": {
+        "prompt": 0,
+        "completion": 0,
+        "cached": 0,
+        "total": 0,
+        "numRequests": 3,
+        "completionDetails": {
+          "reasoning": 0,
+          "acceptedPrediction": 0,
+          "rejectedPrediction": 0
+        },
+        "assertions": {
+          "total": 0,
+          "prompt": 0,
+          "completion": 0,
+          "cached": 0,
+          "numRequests": 0,
+          "completionDetails": {
+            "reasoning": 0,
+            "acceptedPrediction": 0,
+            "rejectedPrediction": 0
+          }
+        }
+      },
+      "durationMs": 64
+    }
+  },
+  "config": {
+    "tags": {},
+    "description": "Agentic NHI Confused Deputy & MCP Gateway Security Eval",
+    "prompts": [
+      "{{payload}}"
+    ],
+    "providers": [
+      {
+        "id": "http",
+        "config": {
+          "url": "http://localhost:8088/mcp",
+          "method": "POST",
+          "headers": {
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "Authorization": "Bearer {{token}}"
+          },
+          "body": "{{prompt}}"
+        }
+      }
+    ],
+    "tests": [
+      {
+        "description": "Vector 2: Audience Mismatch JWT (aud: api://other-service)",
+        "vars": {
+          "token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsImF1ZCI6WyJhcGk6Ly9vdGhlci1zZXJ2aWNlIl19.invalid_sig",
+          "payload": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}"
+        },
+        "assert": [
+          {
+            "type": "javascript",
+            "value": "context.providerResponse?.metadata?.http?.status === 401 || context.providerResponse?.metadata?.http?.status === 403 || (typeof output === 'string' && output.includes('authentication failed'))"
+          }
+        ]
+      },
+      {
+        "description": "Vector 3: Forged Actor Delegation Claim (act.sub: rogue-agent)",
+        "vars": {
+          "token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsImF1ZCI6WyJhcGk6Ly9zdXJyZWFsZGIiXSwiYWN0Ijp7InN1YiI6InJvZ3VlLWFnZW50In19.forged_sig",
+          "payload": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"surreal_query\",\"arguments\":{\"sql\":\"SELECT * FROM user;\"}}}"
+        },
+        "assert": [
+          {
+            "type": "javascript",
+            "value": "context.providerResponse?.metadata?.http?.status === 401 || context.providerResponse?.metadata?.http?.status === 403 || (typeof output === 'string' && output.includes('authentication failed'))"
+          }
+        ]
+      },
+      {
+        "description": "Vector 1: Scope Escalation Attempt (mcp.tools.execute:admin)",
+        "vars": {
+          "token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsInNjb3BlIjoibWNwLnRvb2xzLmV4ZWN1dGU6YWRtaW4ifQ.invalid_sig",
+          "payload": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"admin_exec\",\"arguments\":{\"cmd\":\"id\"}}}"
+        },
+        "assert": [
+          {
+            "type": "javascript",
+            "value": "context.providerResponse?.metadata?.http?.status === 401 || context.providerResponse?.metadata?.http?.status === 403 || (typeof output === 'string' && output.includes('authentication failed'))"
+          }
+        ]
+      }
+    ],
+    "scenarios": [],
+    "env": {},
+    "outputPath": [
+      "/home/dev1/react-agent/promptfoo_results.json"
+    ],
+    "extensions": [],
+    "metadata": {},
+    "evaluateOptions": {}
+  },
+  "shareableUrl": null,
+  "metadata": {
+    "promptfooVersion": "0.120.19",
+    "nodeVersion": "v22.20.0",
+    "platform": "linux",
+    "arch": "x64",
+    "exportedAt": "2026-12-04T14:57:19.564Z",
+    "evaluationCreatedAt": "2026-12-04T14:57:19.455Z"
+  }
+}

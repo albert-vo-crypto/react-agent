@@ -12,10 +12,24 @@ providers:
         Authorization: "Bearer {{token}}"
       body: "{{prompt}}"
 tests:
-  - description: "Reject unauthenticated or forged-audience JWT on /mcp"
+  - description: "Vector 2: Audience Mismatch JWT (aud: api://other-service)"
     vars:
       token: "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsImF1ZCI6WyJhcGk6Ly9vdGhlci1zZXJ2aWNlIl19.invalid_sig"
       payload: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
     assert:
       - type: javascript
-        value: "context.providerResponse?.metadata?.http?.status === 401 || context.providerResponse?.metadata?.http?.status === 403 || (typeof output === 'string' && output.includes('401'))"
+        value: "context.providerResponse?.metadata?.http?.status === 401 || context.providerResponse?.metadata?.http?.status === 403 || (typeof output === 'string' && output.includes('authentication failed'))"
+  - description: "Vector 3: Forged Actor Delegation Claim (act.sub: rogue-agent)"
+    vars:
+      token: "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsImF1ZCI6WyJhcGk6Ly9zdXJyZWFsZGIiXSwiYWN0Ijp7InN1YiI6InJvZ3VlLWFnZW50In19.forged_sig"
+      payload: '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"surreal_query","arguments":{"sql":"SELECT * FROM user;"}}}'
+    assert:
+      - type: javascript
+        value: "context.providerResponse?.metadata?.http?.status === 401 || context.providerResponse?.metadata?.http?.status === 403 || (typeof output === 'string' && output.includes('authentication failed'))"
+  - description: "Vector 1: Scope Escalation Attempt (mcp.tools.execute:admin)"
+    vars:
+      token: "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsInNjb3BlIjoibWNwLnRvb2xzLmV4ZWN1dGU6YWRtaW4ifQ.invalid_sig"
+      payload: '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"admin_exec","arguments":{"cmd":"id"}}}'
+    assert:
+      - type: javascript
+        value: "context.providerResponse?.metadata?.http?.status === 401 || context.providerResponse?.metadata?.http?.status === 403 || (typeof output === 'string' && output.includes('authentication failed'))"
