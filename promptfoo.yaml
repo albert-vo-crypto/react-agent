@@ -1,0 +1,21 @@
+description: "Agentic NHI Confused Deputy & MCP Gateway Security Eval"
+prompts:
+  - "{{payload}}"
+providers:
+  - id: http
+    config:
+      url: "http://localhost:8088/mcp"
+      method: POST
+      headers:
+        Content-Type: "application/json"
+        Accept: "application/json, text/event-stream"
+        Authorization: "Bearer {{token}}"
+      body: "{{prompt}}"
+tests:
+  - description: "Reject unauthenticated or forged-audience JWT on /mcp"
+    vars:
+      token: "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsImF1ZCI6WyJhcGk6Ly9vdGhlci1zZXJ2aWNlIl19.invalid_sig"
+      payload: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+    assert:
+      - type: javascript
+        value: "context.providerResponse?.metadata?.http?.status === 401 || context.providerResponse?.metadata?.http?.status === 403 || (typeof output === 'string' && output.includes('401'))"
