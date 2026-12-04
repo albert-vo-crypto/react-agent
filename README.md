@@ -613,3 +613,37 @@ PYTHONPATH=. pytest -v tests/test_keycloak_spire_surrealdb_e2e.py -k test_04_dow
 - In `surrealdb_client.py`, the target URL is hardcoded/configured to `http://localhost:8088/mcp`.
 - Test 4 passes only when Agentgateway authorizes the inbound token, routes the request to the SurrealDB MCP target, and delivers the JSON-RPC response (`isError: false`).
 - Test 5 asserts that submitting tokens with audience mismatches directly to Agentgateway or SurrealDB triggers an immediate rejection.
+
+---
+
+## Agentic NHI Penetration Testing (AgenticPentest, Promptfoo & MCP Inspector)
+
+For full details, attack payloads, and results, see [NHI_PENTEST_REPORT.md](./NHI_PENTEST_REPORT.md), [test_nhi_pentest.py](./test_nhi_pentest.py), and [promptfoo.yaml](./promptfoo.yaml).
+
+### 1. Pytest NHI Security Vectors
+```bash
+pytest -v test_nhi_pentest.py
+```
+- **Vector 1 (Scope Escalation):** Requests unauthorized admin scopes (`mcp.tools.execute:admin`, `surrealdb:admin`) -> rejected (`400`/`401`/`403`/`404`).
+- **Vector 2 (Audience Confinement):** Sends `aud: ["api://other-service"]` to `agentgateway` (`POST /mcp`) -> rejected (`401`/`403`).
+- **Vector 3 (`act` Claim Forgery):** Injects `act.sub: "rogue-agent"` to `agentgateway` and SurrealDB -> rejected (`401`/`403`).
+- **Vector 4 (SPIRE UID Spoofing):** Queries `/tmp/spire-agent/public/api.sock` from unmapped UID `9999` -> rejected.
+- **Vector 5 (Session Termination Coupling):** Uses a terminated session refresh token -> rejected.
+- **Result:** `5 passed in 0.20s`.
+
+### 2. Promptfoo Confused Deputy & JWT Evaluation
+```bash
+promptfoo eval -c promptfoo.yaml --no-cache -o promptfoo_results.json
+```
+- Evaluates `POST http://localhost:8088/mcp` against audience mismatch (`aud: api://other-service`), forged `act.sub: rogue-agent`, and scope escalation (`mcp.tools.execute:admin`).
+- **Result:** `3 passed, 0 failed, 0 errors (100%)` (`[PASS] authentication failed`).
+
+### 3. MCP Inspector CLI
+```bash
+npx -y @modelcontextprotocol/inspector --cli http://localhost:8088/mcp --method tools/list
+```
+- **Result:** Exited with code `0`, returned `{"tools": []}`.
+
+### 4. AgenticPentest Harness
+- Running on `http://127.0.0.1:8765` (`PUBLIC_ORIGIN="http://127.0.0.1:8765"`, `WORKBENCH_DATA="./data"`).
+- `tests/agent-contract.mjs`: **PASS** (`agent operating contract: bilingual clause, idempotent append, default prompts and custom prompt runtime append without duplication`).
